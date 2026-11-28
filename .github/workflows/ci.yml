@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Définir le nom de l'image (en minuscules)
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netcheck:${GITHUB_SHA}" >> "$GITHUB_ENV"
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netcheck-devops:${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Construire l'image
         run: docker build -t "$IMAGE" .
       - name: Tester le conteneur
@@ -40,4 +40,5 @@ jobs:
       - name: Publier sur GitHub Container Registry
         if: github.ref == 'refs/heads/main'
         run: |
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netcheck-devops:${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push "$IMAGE"
