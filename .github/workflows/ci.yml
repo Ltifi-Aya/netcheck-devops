@@ -40,5 +40,4 @@ jobs:
       - name: Publier sur GitHub Container Registry
         if: github.ref == 'refs/heads/main'
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-          docker push "$IMAGE"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netcheck-devops:${GITHUB_SHA}" >> "$GITHUB_ENV"
