@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer les dépendances
+        run: pip install -r requirements-dev.txt
+      - name: Analyse statique (ruff)
+        run: ruff check .
+      - name: Tests (pytest)
+        run: pytest -v
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire l'image
+        run: docker build -t ghcr.io/${{ github.repository_owner }}/netcheck:${{ github.sha }} .
+      - name: Tester le conteneur
+        run: |
+          docker run -d --name netcheck -p 8000:8000 -e TARGETS="self=127.0.0.1:8000" ghcr.io/${{ github.repository_owner }}/netcheck:${{ github.sha }}
+          for i in $(seq 1 15); do curl -fs http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          docker logs netcheck; exit 1
+      - name: Publier sur GitHub Container Registry
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push ghcr.io/${{ github.repository_owner }}/netcheck:${{ github.sha }}

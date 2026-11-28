@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="30">
+  <title>NetCheck</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; background: #f6f7f9; color: #1d2433; }
+    h1 { margin-bottom: .2rem; } p.sub { color: #5b6475; margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
+    th, td { padding: .7rem 1rem; text-align: left; border-bottom: 1px solid #e6e8ec; }
+    th { background: #1d2433; color: #fff; font-weight: 600; }
+    .up { color: #137333; font-weight: 600; } .down { color: #b3261e; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>NetCheck</h1>
+  <p class="sub">Disponibilité TCP des services surveillés (rafraîchie toutes les 30 s)</p>
+  <table>
+    <tr><th>Cible</th><th>Adresse</th><th>État</th><th>Latence</th></tr>
+    {% for r in results %}
+    <tr>
+      <td>{{ r.name }}</td>
+      <td>{{ r.host }}:{{ r.port }}</td>
+      <td class="{{ 'up' if r.up else 'down' }}">{{ 'UP' if r.up else 'DOWN' }}</td>
+      <td>{{ '%.1f ms'|format(r.latency_ms) if r.latency_ms is not none else '–' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</body>
+</html>
