@@ -4,7 +4,7 @@ kind: ConfigMap
 metadata:
   name: netcheck-config
 data:
-  REDIS_URL: "redis://redis:6379/0"     # "redis" = le nom du Service créé en séance 1
+  REDIS_URL: "redis://redis:6379/0"
   TARGETS: "dns-google=8.8.8.8:53,github=github.com:443,redis=redis:6379"
 ---
 # 2) Deployment : l'application NetCheck
@@ -13,7 +13,7 @@ kind: Deployment
 metadata:
   name: netcheck
 spec:
-  replicas: 2                            # 2 copies, pour voir la répartition
+  replicas: 2
   selector:
     matchLabels:
       app: netcheck
@@ -29,9 +29,29 @@ spec:
             - containerPort: 8000
           envFrom:
             - configMapRef:
-                name: netcheck-config    # injecte toutes les variables de la ConfigMap
+                name: netcheck-config
+          readinessProbe:              # prête à recevoir du trafic ?
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:               # encore en vie ?
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "128Mi"
 ---
-# 3) Service : un point d'accès stable devant les 2 pods
+# 3) Service : un point d'accès stable devant les pods
 apiVersion: v1
 kind: Service
 metadata:
@@ -40,5 +60,5 @@ spec:
   selector:
     app: netcheck
   ports:
-    - port: 80                           # port du Service
-      targetPort: 8000                   # port de l'application dans le conteneur
+    - port: 80
+      targetPort: 8000
