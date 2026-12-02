@@ -3,30 +3,431 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="refresh" content="30">
-  <title>NetCheck</title>
+  <title>NetCheck · le pouls du réseau</title>
+  <noscript><meta http-equiv="refresh" content="30"></noscript>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; background: #f6f7f9; color: #1d2433; }
-    h1 { margin-bottom: .2rem; } p.sub { color: #5b6475; margin-top: 0; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
-    th, td { padding: .7rem 1rem; text-align: left; border-bottom: 1px solid #e6e8ec; }
-    th { background: #1d2433; color: #fff; font-weight: 600; }
-    .up { color: #137333; font-weight: 600; } .down { color: #b3261e; font-weight: 600; }
+    :root {
+      --paper: #fbf1ee;
+      --grid: #f1cdc7;
+      --grid-bold: #e6a39a;
+      --ink: #1b2238;
+      --ink-soft: #5d5a6b;
+      --alarm: #d7261e;
+      --warn: #b45f00;
+      --font: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 16px;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+    }
+    .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+
+    /* ---------- barre du haut ---------- */
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.25rem; font-stretch: 90%; letter-spacing: -0.01em; }
+    .logo svg { width: 38px; height: 22px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      font: inherit; font-weight: 600; font-size: 0.95rem; cursor: pointer;
+      color: var(--ink); background: transparent;
+      border: 1.5px solid var(--ink); border-radius: 999px; padding: 8px 18px;
+    }
+    button.primary { background: var(--ink); color: var(--paper); }
+    button:hover { background: var(--ink); color: var(--paper); }
+    button:focus-visible { outline: 3px solid var(--alarm); outline-offset: 3px; }
+
+    /* ---------- verdict ---------- */
+    .verdict { margin: 56px 0 40px; }
+    .verdict h1 {
+      margin: 0; font-weight: 850; font-stretch: 68%;
+      font-size: clamp(2.8rem, 8vw, 6.6rem); line-height: 0.92; max-width: 9em; letter-spacing: -0.025em;
+    }
+    .verdict.bad h1 { color: var(--alarm); }
+    .verdict p { margin: 18px 0 0; font-size: 1.15rem; color: var(--ink-soft); max-width: 52ch; }
+
+    /* ---------- tracés ---------- */
+    .strips { border-top: 2px solid var(--ink); }
+    .strip {
+      display: grid; grid-template-columns: 200px 1fr 190px; align-items: stretch;
+      border-bottom: 1px solid var(--grid-bold);
+    }
+    .who { padding: 18px 16px 18px 0; display: flex; flex-direction: column; justify-content: center; }
+    .who h2 { margin: 0; font-size: 1.35rem; font-weight: 750; font-stretch: 85%; line-height: 1.1; }
+    .who .addr { color: var(--ink-soft); font-size: 0.9rem; margin-top: 2px; word-break: break-all; }
+    .tag {
+      align-self: flex-start; margin-top: 10px; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em;
+      padding: 2px 9px; border-radius: 4px; border: 1.5px solid var(--ink);
+    }
+    .strip.down .tag { border-color: var(--alarm); background: var(--alarm); color: #fff; }
+    .trace { position: relative; min-height: 120px; }
+    .trace canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .vitals { padding: 18px 0 18px 18px; display: flex; flex-direction: column; justify-content: center; text-align: right; }
+    .vitals .lat { font-size: 2.4rem; font-weight: 800; font-stretch: 70%; line-height: 1; }
+    .vitals .lat span { font-size: 1rem; font-weight: 500; margin-left: 2px; }
+    .vitals .up-rate { color: var(--ink-soft); font-size: 0.9rem; margin-top: 6px; }
+    .strip.down .who h2, .strip.down .vitals .lat { color: var(--alarm); }
+    .strip.down .vitals .lat { font-size: 1.5rem; }
+    .vitals .cert { font-size: 0.9rem; margin-top: 2px; color: var(--ink-soft); }
+    .vitals .cert.warn { color: var(--warn); font-weight: 700; }
+
+    /* chaîne de diagnostic DNS → TCP → TLS → HTTP */
+    .chain { grid-column: 2; list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; align-items: center; row-gap: 6px; font-size: 0.88rem; }
+    .chain li { display: inline-flex; align-items: center; gap: 6px; }
+    .chain li + li::before { content: ""; width: 18px; height: 1.5px; background: var(--ink); margin: 0 8px; }
+    .chain b { font-size: 0.74rem; font-weight: 800; letter-spacing: 0.04em; padding: 1px 6px; border: 1.5px solid var(--ink); border-radius: 4px; }
+    .chain span { color: var(--ink-soft); }
+    .chain li.warn b { background: var(--warn); border-color: var(--warn); color: #fff; }
+    .chain li.warn span { color: var(--warn); font-weight: 600; }
+    .chain li.ko b { background: var(--alarm); border-color: var(--alarm); color: #fff; }
+    .chain li.ko span { color: var(--alarm); font-weight: 600; }
+    .chain li.ko + li::before { background: var(--alarm); }
+
+    .legend { color: var(--ink-soft); font-size: 0.9rem; margin: 14px 0 0; max-width: 70ch; }
+
+    /* ---------- bas de page ---------- */
+    .lower { display: grid; grid-template-columns: 1.4fr 1fr; gap: 48px; margin-top: 56px; }
+    .lower h3 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 750; font-stretch: 85%; }
+    .events { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+    .events li { display: grid; grid-template-columns: 76px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px dotted var(--grid-bold); }
+    .events time { color: var(--ink-soft); }
+    .events .bad { color: var(--alarm); font-weight: 600; }
+    .events .good { font-weight: 600; }
+    .machines p { margin: 0 0 10px; color: var(--ink-soft); }
+    .machines a { color: var(--ink); font-weight: 700; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+    .machines a:focus-visible { outline: 3px solid var(--alarm); outline-offset: 2px; }
+    footer { margin-top: 56px; color: var(--ink-soft); font-size: 0.85rem; }
+
+    @media (max-width: 860px) {
+      .strip { grid-template-columns: 1fr auto; }
+      .who { grid-column: 1; padding-bottom: 6px; }
+      .vitals { grid-column: 2; grid-row: 1; padding-bottom: 6px; }
+      .trace { grid-column: 1 / -1; min-height: 90px; margin-bottom: 10px; }
+      .chain { grid-column: 1 / -1; }
+      .lower { grid-template-columns: 1fr; gap: 36px; }
+      .verdict { margin-top: 40px; }
+    }
+    @media (max-width: 480px) {
+      .page { padding: 20px 16px 40px; }
+      .vitals .lat { font-size: 1.9rem; }
+    }
   </style>
 </head>
 <body>
-  <h1>NetCheck</h1>
-  <p class="sub">Disponibilité TCP des services surveillés (rafraîchie toutes les 30 s)</p>
-  <table>
-    <tr><th>Cible</th><th>Adresse</th><th>État</th><th>Latence</th></tr>
-    {% for r in results %}
-    <tr>
-      <td>{{ r.name }}</td>
-      <td>{{ r.host }}:{{ r.port }}</td>
-      <td class="{{ 'up' if r.up else 'down' }}">{{ 'UP' if r.up else 'DOWN' }}</td>
-      <td>{{ '%.1f ms'|format(r.latency_ms) if r.latency_ms is not none else '–' }}</td>
-    </tr>
-    {% endfor %}
-  </table>
+  {% set down = results | rejectattr('up') | list %}
+  {% macro step_text(st) -%}
+    {%- if not st.ok -%}{{ st.detail }}
+    {%- elif st.step == 'tls' -%}{{ st.days_left }} j
+    {%- elif st.step == 'http' -%}{{ st.status }}
+    {%- elif st.ms < 1 -%}&lt; 1 ms
+    {%- else -%}{{ '%.0f'|format(st.ms) }} ms{%- endif -%}
+  {%- endmacro %}
+  <div class="page">
+    <div class="top">
+      <div class="logo">
+        <svg viewBox="0 0 38 22" aria-hidden="true"><path d="M1 13h8l3-5 4 12 5-19 4 12h12" fill="none" stroke="#1b2238" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        NetCheck
+      </div>
+      <div class="actions">
+        <button type="button" id="sound" aria-pressed="false">Activer le son</button>
+        <button type="button" id="now" class="primary">Vérifier maintenant</button>
+      </div>
+    </div>
+
+    <section class="verdict {{ 'bad' if down else '' }}" id="verdict" aria-live="polite">
+      <h1 id="verdict-title">
+        {%- if not down -%}Les {{ results | length }} services répondent.
+        {%- else -%}{{ down | length }} service{{ 's' if down | length > 1 }} sur {{ results | length }} ne répond{{ 'ent' if down | length > 1 }} plus.{%- endif -%}
+      </h1>
+      <p>Vérification toutes les 5 secondes. <span id="next"></span> <span id="certs"></span></p>
+    </section>
+
+    <section class="strips" id="strips">
+      {% for r in results %}
+      <article class="strip {{ 'down' if not r.up else '' }}" data-name="{{ r.name }}">
+        <div class="who">
+          <h2>{{ r.name }}</h2>
+          <div class="addr">{{ r.host }}:{{ r.port }}</div>
+          <span class="tag">{{ 'UP' if r.up else 'DOWN' }}</span>
+        </div>
+        <div class="trace"><canvas aria-hidden="true"></canvas></div>
+        <div class="vitals">
+          <div class="lat">{% if r.up %}{{ '%.1f'|format(r.latency_ms) }}<span>ms</span>{% else %}injoignable{% endif %}</div>
+          <div class="up-rate">disponibilité –</div>
+          {% if r.cert_days_left is not none %}<div class="cert {{ 'warn' if r.cert_days_left < 30 }}">certificat : {{ r.cert_days_left }} jours</div>{% endif %}
+        </div>
+        <ol class="chain" aria-label="Diagnostic par étape">
+          {% for st in r.steps %}
+          <li class="{{ 'ko' if not st.ok else ('warn' if st.step == 'tls' and st.days_left < 30) }}"><b>{{ st.step | upper }}</b><span>{{ step_text(st) }}</span></li>
+          {% endfor %}
+        </ol>
+      </article>
+      {% endfor %}
+    </section>
+    <p class="legend">Le tracé bat tant que le service répond, et la hauteur du pic suit sa latence. Il devient plat et rouge dès qu'une étape échoue. Sous chaque bande, NetCheck refait le chemin d'une connexion : résolution du nom (DNS), ouverture du port (TCP), certificat (TLS) et réponse du serveur (HTTP). L'étape en rouge est celle qui a cassé.</p>
+
+    <div class="lower">
+      <section>
+        <h3>Ce qui a changé</h3>
+        <ol class="events" id="events"></ol>
+      </section>
+      <section class="machines">
+        <h3>Pour les machines</h3>
+        <p><a href="/api/checks">/api/checks</a> renvoie le dernier état de chaque service en JSON.</p>
+        <p><a href="/metrics">/metrics</a> expose les mêmes mesures au format Prometheus.</p>
+        <p><a href="/health">/health</a> sert aux sondes de Kubernetes.</p>
+      </section>
+    </div>
+
+    <footer>NetCheck, diagnostic réseau DNS, TCP, TLS et HTTP. Docker, Kubernetes, GitHub Actions.</footer>
+  </div>
+
+  <script>
+    const POLL_MS = 5000;
+    const SPEED = 90;            // pixels par seconde, comme le papier qui défile
+    const INK = "#1b2238", ALARM = "#d7261e", GRID = "#f1cdc7", GRID_BOLD = "#e6a39a";
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const strips = {};           // état de chaque bande, par nom de service
+    let lastPoll = performance.now();
+    let soundOn = false, audio = null;
+
+    const now = () => performance.now() / 1000;
+    const clock = () => new Date().toLocaleTimeString("fr-FR");
+    const g = (x, mu, s) => Math.exp(-((x - mu) ** 2) / (2 * s * s));
+
+    // forme d'un battement (ondes P, QRS, T), dt en secondes après le début du battement
+    function beat(dt, amp) {
+      return 0.12 * g(dt, 0.06, 0.025) - 0.12 * g(dt, 0.14, 0.01) + amp * g(dt, 0.17, 0.011)
+           - 0.28 * g(dt, 0.2, 0.012) + 0.22 * g(dt, 0.42, 0.045);
+    }
+    // plus la latence est forte, plus le pic monte
+    const ampFor = (ms) => 0.55 + 0.45 * Math.min(1, Math.log1p(ms || 0) / Math.log1p(150));
+
+    function setup(article) {
+      const canvas = article.querySelector("canvas");
+      const s = {
+        el: article, canvas, ctx: canvas.getContext("2d"),
+        up: !article.classList.contains("down"),
+        amp: 0.7, beats: [], marks: [], downSince: null, nextBeat: now() + Math.random() * 0.8,
+      };
+      if (!s.up) s.downSince = now() - 60;
+      strips[article.dataset.name] = s;
+    }
+    document.querySelectorAll(".strip").forEach(setup);
+
+    function resize(s) {
+      const dpr = window.devicePixelRatio || 1;
+      const r = s.canvas.getBoundingClientRect();
+      s.w = r.width; s.h = r.height;
+      s.canvas.width = Math.round(r.width * dpr); s.canvas.height = Math.round(r.height * dpr);
+      s.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    const resizeAll = () => Object.values(strips).forEach(resize);
+    window.addEventListener("resize", resizeAll);
+    resizeAll();
+
+    // papier millimétré qui défile avec le tracé
+    function drawGrid(s, t) {
+      const { ctx, w, h } = s;
+      const offset = t * SPEED;
+      ctx.lineWidth = 1;
+      const first = Math.floor(offset / 10) * 10;
+      for (let p = first; p - offset < w + 10; p += 10) {
+        const x = Math.round(p - offset) + 0.5;
+        ctx.strokeStyle = (p / 10) % 5 === 0 ? GRID_BOLD : GRID;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let i = 0; i * 10 < h; i++) {
+        const y = Math.round(h - i * 10) - 0.5;
+        ctx.strokeStyle = i % 5 === 0 ? GRID_BOLD : GRID;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+    }
+
+    function valueAt(s, t) {
+      let v = 0;
+      for (const b of s.beats) {
+        const dt = t - b.t;
+        if (dt >= 0 && dt < 0.7) v += beat(dt, b.amp);
+      }
+      return v;
+    }
+    const isDownAt = (s, t) => s.downSince !== null && t >= s.downSince;
+
+    function draw(s, t) {
+      const { ctx, w, h } = s;
+      if (!w) return;
+      ctx.clearRect(0, 0, w, h);
+      drawGrid(s, t);
+      const span = w / SPEED;
+      const mid = h * 0.66, scale = h * 0.5;
+
+      ctx.lineWidth = 2; ctx.lineJoin = "round";
+      let prev = null;
+      for (let x = 0; x <= w; x++) {
+        const tt = t - span + x / SPEED;
+        const down = isDownAt(s, tt);
+        const y = mid - (down ? 0 : valueAt(s, tt)) * scale;
+        if (down !== prev) {
+          if (prev !== null) { ctx.lineTo(x, y); ctx.stroke(); }
+          ctx.beginPath(); ctx.strokeStyle = down ? ALARM : INK; ctx.moveTo(x, y);
+          prev = down;
+        } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // repères des vraies mesures
+      ctx.font = "600 11px Archivo, 'Arial Narrow', sans-serif";
+      ctx.textBaseline = "top";
+      for (const m of s.marks) {
+        const x = w - (t - m.t) * SPEED;
+        if (x < -60) continue;
+        ctx.strokeStyle = m.up ? INK : ALARM; ctx.fillStyle = m.up ? INK : ALARM;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 9); ctx.stroke();
+        ctx.fillText(m.label, x + 4, 1);
+      }
+
+      // tête d'écriture
+      const yHead = mid - (isDownAt(s, t) ? 0 : valueAt(s, t)) * scale;
+      ctx.fillStyle = isDownAt(s, t) ? ALARM : INK;
+      ctx.beginPath(); ctx.arc(w - 3, yHead, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function tick() {
+      const t = now();
+      for (const s of Object.values(strips)) {
+        while (s.up && t >= s.nextBeat) {
+          s.beats.push({ t: s.nextBeat, amp: s.amp * (0.94 + Math.random() * 0.12) });
+          s.nextBeat += 0.82 + (Math.random() - 0.5) * 0.08;
+        }
+        const keep = t - (s.w || 1200) / SPEED - 1;
+        s.beats = s.beats.filter((b) => b.t > keep);
+        s.marks = s.marks.filter((m) => m.t > keep - 1);
+        draw(s, t);
+      }
+      const left = Math.max(0, Math.ceil((POLL_MS - (performance.now() - lastPoll)) / 1000));
+      document.getElementById("next").textContent = "Prochaine dans " + left + " s.";
+      if (!reduceMotion) requestAnimationFrame(tick);
+    }
+
+    // son : un bip court quand tout répond, une note tenue quand un service tombe
+    function tone(freq, dur, vol = 0.08) {
+      if (!soundOn) return;
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), gn = audio.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      gn.gain.setValueAtTime(vol, audio.currentTime);
+      gn.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + dur);
+      o.connect(gn).connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
+    }
+
+    function addEvent(kind, text) {
+      const li = document.createElement("li");
+      const tm = document.createElement("time"); tm.textContent = clock();
+      const p = document.createElement("span"); p.className = kind; p.textContent = text;
+      li.append(tm, p);
+      const list = document.getElementById("events");
+      list.prepend(li);
+      while (list.children.length > 40) list.lastChild.remove();
+    }
+
+    function stepText(st) {
+      if (!st.ok) return st.detail;
+      if (st.step === "tls") return st.days_left + " j";
+      if (st.step === "http") return String(st.status);
+      return st.ms < 1 ? "< 1 ms" : Math.round(st.ms) + " ms";
+    }
+
+    function renderChain(el, r) {
+      const ol = el.querySelector(".chain");
+      ol.replaceChildren(...(r.steps || []).map((st) => {
+        const li = document.createElement("li");
+        if (!st.ok) li.className = "ko";
+        else if (st.step === "tls" && st.days_left < 30) li.className = "warn";
+        const b = document.createElement("b"); b.textContent = st.step.toUpperCase();
+        const span = document.createElement("span"); span.textContent = stepText(st);
+        li.append(b, span);
+        return li;
+      }));
+      let cert = el.querySelector(".cert");
+      if (r.cert_days_left === null || r.cert_days_left === undefined) { if (cert) cert.remove(); return; }
+      if (!cert) { cert = document.createElement("div"); el.querySelector(".vitals").append(cert); }
+      cert.className = "cert" + (r.cert_days_left < 30 ? " warn" : "");
+      cert.textContent = `certificat : ${r.cert_days_left} jours`;
+    }
+
+    function renderVerdict(results) {
+      const n = results.length, d = results.filter((r) => !r.up).length;
+      document.getElementById("verdict").classList.toggle("bad", d > 0);
+      document.getElementById("verdict-title").textContent = d === 0
+        ? `Les ${n} services répondent.`
+        : `${d} service${d > 1 ? "s" : ""} sur ${n} ne répond${d > 1 ? "ent" : ""} plus.`;
+      const soon = results.filter((r) => r.cert_days_left !== null && r.cert_days_left !== undefined && r.cert_days_left < 30);
+      document.getElementById("certs").textContent = soon.length
+        ? `Certificat à renouveler bientôt : ${soon.map((r) => `${r.name} (${r.cert_days_left} j)`).join(", ")}.`
+        : "";
+    }
+
+    async function poll() {
+      try {
+        const results = await (await fetch("/api/checks")).json();
+        const histories = await Promise.all(results.map((r) =>
+          fetch("/api/history/" + encodeURIComponent(r.name)).then((x) => x.json()).catch(() => [])));
+        const t = now();
+        let fell = false;
+        results.forEach((r, i) => {
+          const s = strips[r.name];
+          if (!s) return;
+          if (s.up !== r.up) {
+            if (r.up) { s.downSince = null; s.nextBeat = t; addEvent("good", `${r.name} répond de nouveau.`); }
+            else { s.downSince = t; fell = true; addEvent("bad", `${r.name} ne répond plus. ${r.error || ""}`); }
+          }
+          s.up = r.up;
+          if (r.up) s.amp = ampFor(r.latency_ms);
+          s.marks.push({ t, up: r.up, label: r.up ? r.latency_ms.toFixed(1) + " ms" : "échec" });
+
+          const el = s.el;
+          el.classList.toggle("down", !r.up);
+          el.querySelector(".tag").textContent = r.up ? "UP" : "DOWN";
+          el.querySelector(".lat").innerHTML = r.up ? `${r.latency_ms.toFixed(1)}<span>ms</span>` : "injoignable";
+          const h = histories[i];
+          const ok = h.filter((x) => x.up).length;
+          el.querySelector(".up-rate").textContent = h.length
+            ? `${Math.round((ok / h.length) * 100)} % de disponibilité` : "disponibilité –";
+          renderChain(el, r);
+        });
+        renderVerdict(results);
+        if (fell) tone(880, 1.6, 0.1); else if (results.every((r) => r.up)) tone(1046, 0.09);
+      } catch (e) {
+        addEvent("bad", "L'API NetCheck ne répond pas. Vérifiez que le conteneur tourne.");
+      }
+      lastPoll = performance.now();
+    }
+
+    document.getElementById("now").addEventListener("click", () => { addEvent("", "Vérification lancée à la main."); poll(); });
+    document.getElementById("sound").addEventListener("click", (e) => {
+      soundOn = !soundOn;
+      e.currentTarget.textContent = soundOn ? "Couper le son" : "Activer le son";
+      e.currentTarget.setAttribute("aria-pressed", soundOn);
+      if (soundOn) tone(1046, 0.09);
+    });
+
+    addEvent("", "Surveillance démarrée.");
+    poll();
+    setInterval(poll, POLL_MS);
+    if (reduceMotion) setInterval(tick, 1000);
+    requestAnimationFrame(tick);
+  </script>
 </body>
 </html>

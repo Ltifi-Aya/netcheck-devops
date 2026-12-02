@@ -3,7 +3,7 @@ services:
     build: .
     environment:
       REDIS_URL: redis://redis:6379/0
-            TARGETS: "dns-google=8.8.8.8:53,github=github.com:443,redis=redis:6379,nginx=nginx:80,certificat-expire=expired.badssl.com:443"
+            TARGETS: "dns-google=8.8.8.8:53,github=github.com:443,redis=redis:6379,certificat-expire=expired.badssl.com:443"
     depends_on:
       - redis
     networks: [backend, frontend]
