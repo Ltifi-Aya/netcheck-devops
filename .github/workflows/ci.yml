@@ -28,6 +28,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Vérifier le docker-compose
+        run: docker compose config --quiet
       - name: Définir le nom de l'image (en minuscules)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/netcheck-devops:${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Construire l'image
