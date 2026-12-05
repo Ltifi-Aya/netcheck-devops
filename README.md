@@ -27,6 +27,14 @@ Un code 404 ou 401 compte comme « en ligne » : le serveur répond, c'est l'app
 
 Les certificats qui expirent dans moins de 30 jours sont signalés en orange, avant qu'ils ne cassent quoi que ce soit.
 
+## Incidents et objectif de disponibilité
+
+NetCheck garde une trace de chaque panne : quand elle a commencé, quand le service est revenu, combien de temps elle a duré, à quelle étape et pour quelle raison. Les incidents sont stockés dans Redis, comme l'historique.
+
+À partir de ces incidents, il calcule la disponibilité de chaque service sur 24 heures et sur 7 jours, et la compare à un objectif (SLO) de 99,9 % par défaut, réglable avec la variable `SLO_TARGET`. Sur 7 jours, 99,9 % autorise environ 10 minutes de panne : c'est le « budget d'erreur ». Le tableau de bord indique pour chaque service si l'objectif est tenu et combien de marge il reste.
+
+Un service n'est jugé que sur la période où il a été surveillé : un service ajouté il y a une heure est évalué sur cette heure, pas sur 7 jours.
+
 ## L'interface
 
 Chaque service a son tracé, comme un électrocardiogramme. Le tracé bat tant que le service répond, et la hauteur du pic suit sa latence. Il devient plat dès qu'une étape échoue. Sous chaque tracé, la chaîne DNS → TCP → TLS → HTTP montre l'étape en panne, avec une phrase qui explique ce que ça veut probablement dire et depuis quand (« Depuis 3 min. La machine répond, mais rien n'écoute sur ce port : le service est sans doute arrêté. »).
@@ -99,7 +107,9 @@ Ce que contient le déploiement :
 | `/` | Tableau de bord, mis à jour toutes les 5 secondes |
 | `/api/checks` | Lance les vérifications et renvoie le détail de chaque étape en JSON |
 | `/api/history/<nom>` | Historique d'une cible |
-| `/metrics` | Métriques Prometheus : `netcheck_target_up` et `netcheck_latency_ms` |
+| `/api/incidents` | Incidents en cours puis terminés : début, fin, durée, étape, cause |
+| `/api/slo` | Disponibilité sur 24 h et 7 jours, objectif et budget d'erreur restant |
+| `/metrics` | Métriques Prometheus : `netcheck_target_up`, `netcheck_latency_ms` et `netcheck_availability_percent` |
 | `/health` | Vérifie que l'application tourne (utilisé par Docker, Kubernetes et la CI) |
 
 Exemple de réponse de `/api/checks` pour une cible en panne :
@@ -130,7 +140,7 @@ TARGETS: "dns-google=8.8.8.8:53,intranet=intranet.local:443,ssh-serveur=192.168.
 À chaque push, GitHub Actions :
 
 1. vérifie le code avec `ruff` ;
-2. lance les 20 tests avec `pytest` ;
+2. lance les 26 tests avec `pytest` ;
 3. vérifie que le `docker-compose.yml` est valide ;
 4. construit l'image Docker ;
 5. démarre le conteneur et vérifie qu'il répond sur `/health` ;
@@ -164,13 +174,16 @@ Sans Redis, l'historique est simplement gardé en mémoire.
 app/
   __init__.py        application Flask et routes
   checks.py          diagnostic étape par étape : DNS, TCP, TLS, HTTP
-  storage.py         historique (Redis ou mémoire)
+  incidents.py       suivi des incidents et calcul de la disponibilité (SLO)
+  storage.py         historique et incidents (Redis ou mémoire)
   templates/         tableau de bord
 tests/
   test_app.py        routes de l'application
   test_checks.py     lecture des cibles
   test_diagnose.py   étapes DNS et TCP
   test_web.py        étapes TLS et HTTP, avec de faux serveurs
+  test_incidents.py  incidents, disponibilité et budget d'erreur
+  test_api_incidents.py  API des incidents et du SLO, avec une fausse horloge
 k8s/                 déploiement Kubernetes (Deployment, Service, ConfigMap)
 nginx/nginx.conf     configuration du reverse proxy
 Dockerfile           construction de l'image
@@ -180,7 +193,6 @@ docker-compose.yml   lancement des trois conteneurs
 
 ## Prochaines étapes
 
-- Garder une trace des incidents (début, fin, durée, cause) et calculer la disponibilité sur 24 heures et 7 jours face à un objectif de 99,9 %.
 - Envoyer une alerte sur Discord quand un service tombe, après trois échecs de suite pour éviter les fausses alertes.
 - Installer Prometheus et Grafana sur le cluster avec Helm, et exposer NetCheck avec un Ingress.
 - Exposer le diagnostic comme un outil MCP, pour qu'un assistant IA puisse demander « pourquoi ce service ne répond plus ? ».
