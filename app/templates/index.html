@@ -116,6 +116,19 @@
 
     /* ---------- bas de page ---------- */
     .lower { display: grid; grid-template-columns: 1.4fr 1fr; gap: 48px; margin-top: 56px; }
+    .incidents { margin-top: 56px; }
+    .incidents h3 { margin: 0 0 4px; font-size: 1.15rem; font-weight: 750; font-stretch: 85%; }
+    .incidents .sub { margin: 0 0 14px; color: var(--ink-soft); font-size: 0.92rem; }
+    .incidents table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    .incidents th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 8px 12px 8px 0; border-bottom: 1px solid var(--grid-bold); }
+    .incidents td { padding: 9px 12px 9px 0; border-bottom: 1px dotted var(--grid-bold); vertical-align: top; }
+    .incidents td.cause { color: var(--ink-soft); }
+    .incidents .live { color: var(--alarm); font-weight: 650; }
+    .incidents .step { font-size: 0.74rem; font-weight: 800; padding: 1px 6px; border-radius: 4px; border: 1.5px solid var(--grid-bold); }
+    .incidents .empty { color: var(--ink-soft); }
+    .vitals .slo { font-size: 0.85rem; color: var(--ink-soft); }
+    .vitals .slo.miss { color: var(--warn); font-weight: 650; }
+    @media (max-width: 860px) { .incidents td.cause, .incidents th.cause { display: none; } }
     .lower h3 { margin: 0 0 12px; font-size: 1.15rem; font-weight: 750; font-stretch: 85%; }
     .events { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
     .events li { display: grid; grid-template-columns: 76px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px dotted var(--grid-bold); }
@@ -184,8 +197,8 @@
         <div><dt>En ligne</dt><dd id="b-up">{{ results | selectattr('up') | list | length }}<small>/ {{ results | length }}</small></dd></div>
         <div><dt>Disponibilité</dt><dd id="b-avail">–</dd></div>
         <div><dt>Latence médiane</dt><dd id="b-lat">–</dd></div>
-        <div><dt>Changements d'état</dt><dd id="b-flaps">–</dd></div>
-        <div><dt>Mesures analysées</dt><dd id="b-count">–</dd></div>
+        <div><dt>Incidents sur 7 jours</dt><dd id="b-inc">–</dd></div>
+        <div><dt>Objectif {{ ('%g'|format(config.SLO_TARGET)).replace('.', ',') }} % tenu</dt><dd id="b-slo">–</dd></div>
         <div><dt>Certificat le plus proche</dt><dd id="b-cert">–</dd></div>
         <div class="wide"><dt>Où ça casse en ce moment</dt><dd class="layers" id="b-layers"><span>DNS 0</span><span>TCP 0</span><span>TLS 0</span><span>HTTP 0</span></dd></div>
       </dl>
@@ -203,6 +216,7 @@
         <div class="vitals">
           <div class="lat">{% if r.up %}{{ '%.1f'|format(r.latency_ms) }}<span>ms</span>{% else %}injoignable{% endif %}</div>
           <div class="up-rate">disponibilité –</div>
+          <div class="slo"></div>
           <div class="range"></div>
           <div class="ticks" title="Les 30 dernières vérifications, la plus récente à droite"></div>
           {% if r.cert_days_left is not none %}<div class="cert {{ 'warn' if r.cert_days_left < 30 }}">certificat : {{ r.cert_days_left }} jours</div>{% endif %}
@@ -218,6 +232,16 @@
     </section>
     <p class="legend">Le tracé bat tant que le service répond, et la hauteur du pic suit sa latence. Il devient plat et rouge dès qu'une étape échoue. Sous chaque bande, NetCheck refait le chemin d'une connexion : résolution du nom (DNS), ouverture du port (TCP), certificat (TLS) et réponse du serveur (HTTP). L'étape en rouge est celle qui a cassé.</p>
 
+    <section class="incidents" aria-live="polite">
+      <h3>Incidents</h3>
+      <p class="sub">Chaque panne est enregistrée de son début à son retour. La disponibilité de chaque service est calculée à partir de ces incidents, sur 24 heures et sur 7 jours, face à un objectif de {{ ('%g'|format(config.SLO_TARGET)).replace('.', ',') }} %.</p>
+      <table>
+        <thead><tr><th>Service</th><th>Début</th><th>Durée</th><th>Étape</th><th class="cause">Cause</th></tr></thead>
+        <tbody id="inc-body"></tbody>
+      </table>
+      <p class="empty" id="inc-empty">Aucun incident enregistré pour l'instant.</p>
+    </section>
+
     <div class="lower">
       <section>
         <h3>Ce qui a changé</h3>
@@ -227,6 +251,8 @@
         <h3>Pour les machines</h3>
         <p><a href="/api/checks">/api/checks</a> renvoie le dernier état de chaque service en JSON.</p>
         <p><a href="/metrics">/metrics</a> expose les mêmes mesures au format Prometheus.</p>
+        <p><a href="/api/incidents">/api/incidents</a> liste les incidents, en cours puis terminés.</p>
+        <p><a href="/api/slo">/api/slo</a> donne la disponibilité sur 24 h et 7 jours et le budget d'erreur restant.</p>
         <p><a href="/health">/health</a> sert aux sondes de Kubernetes.</p>
       </section>
     </div>
@@ -499,10 +525,7 @@
         ? `${(100 * ok / all.length).toFixed(1).replace(".", ",")}<small>%</small>` : "–";
       const lat = median(all.filter((h) => h.up && h.latency_ms !== null).map((h) => h.latency_ms));
       document.getElementById("b-lat").innerHTML = lat === null ? "–" : `${fmtMs(lat)}<small>ms</small>`;
-      let flaps = 0;
-      for (const h of histories) for (let k = 1; k < h.length; k++) if (h[k].up !== h[k - 1].up) flaps++;
-      document.getElementById("b-flaps").textContent = flaps;
-      document.getElementById("b-count").textContent = all.length;
+
       const certs = results.filter((r) => r.cert_days_left !== null && r.cert_days_left !== undefined)
         .sort((a, b) => a.cert_days_left - b.cert_days_left);
       document.getElementById("b-cert").innerHTML = certs.length
@@ -530,6 +553,52 @@
       document.getElementById("certs").textContent = soon.length
         ? `Certificat à renouveler bientôt : ${soon.map((r) => `${r.name} (${r.cert_days_left} j)`).join(", ")}.`
         : "";
+    }
+
+    const pct = (v) => v.toFixed(v >= 99.995 ? 0 : v >= 99 ? 2 : 1).replace(".", ",");
+
+    function renderSlo(reports) {
+      let kept = 0;
+      reports.forEach((rep) => {
+        const el = strips[rep.name] && strips[rep.name].el;
+        const day = rep.windows["24h"], week = rep.windows["7j"];
+        if (week.meets_target) kept++;
+        if (!el) return;
+        el.querySelector(".up-rate").textContent = `${pct(day.availability)} % sur 24 h`;
+        const slo = el.querySelector(".slo");
+        slo.classList.toggle("miss", !week.meets_target);
+        slo.textContent = week.meets_target
+          ? `objectif tenu, ${since(Math.max(0, week.budget_left_s))} de marge`
+          : `objectif manqué sur 7 jours`;
+      });
+      const n = reports.length;
+      document.getElementById("b-slo").innerHTML = n ? `${kept}<small>/ ${n}</small>` : "–";
+    }
+
+    function renderIncidents(list) {
+      const body = document.getElementById("inc-body");
+      const nowS = Date.now() / 1000;
+      document.getElementById("b-inc").textContent = list.filter((i) => nowS - i.start < 7 * 86400).length;
+      document.getElementById("inc-empty").hidden = list.length > 0;
+      body.replaceChildren(...list.slice(0, 12).map((inc) => {
+        const tr = document.createElement("tr");
+        const cells = [
+          inc.name,
+          new Date(inc.start * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+          inc.end === null ? `en cours, depuis ${since(nowS - inc.start)}` : since(inc.duration_s),
+          (inc.step || "?").toUpperCase(),
+          inc.cause || "",
+        ];
+        cells.forEach((text, k) => {
+          const td = document.createElement("td");
+          if (k === 3) { const b = document.createElement("span"); b.className = "step"; b.textContent = text; td.append(b); }
+          else td.textContent = text;
+          if (k === 2 && inc.end === null) td.className = "live";
+          if (k === 4) td.className = "cause";
+          tr.append(td);
+        });
+        return tr;
+      }));
     }
 
     async function poll() {
@@ -571,6 +640,12 @@
         });
         renderVerdict(results);
         renderBilan(results, histories);
+        const [slo, incidents] = await Promise.all([
+          fetch("/api/slo").then((x) => x.json()).catch(() => []),
+          fetch("/api/incidents").then((x) => x.json()).catch(() => []),
+        ]);
+        renderSlo(slo);
+        renderIncidents(incidents);
         if (fell) tone(880, 1.6, 0.1); else if (results.every((r) => r.up)) tone(1046, 0.09);
       } catch (e) {
         addEvent("bad", "L'API NetCheck ne répond pas. Vérifiez que le conteneur tourne.");
